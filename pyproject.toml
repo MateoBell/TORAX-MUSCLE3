@@ -51,7 +51,7 @@ dependencies = [
     "rich",
     "packaging",
     # "torax>=2",
-    "torax[dev] @ git+https://github.com/mikesndrs/torax.git@e96465188bf376c257bf4977bd775c710defe439",
+    "torax[dev] @ git+https://github.com/google-deepmind/torax.git@55c105cd0f908a70e17db7d466a8204a5c0ee9c7",
     "imas-python",
     "muscle3>=0.10",
 ]

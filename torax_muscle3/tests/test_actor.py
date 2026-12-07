@@ -16,6 +16,11 @@ from imas.ids_defs import CLOSEST_INTERP
 from imas.ids_toplevel import IDSToplevel
 from libmuscle import Message
 from libmuscle.pytest import MuscleTester
+from torax.experimental import (
+    RuntimeParamsProvider,
+    get_initial_state_and_post_processed_outputs,
+    make_step_fn,
+)
 
 import torax_muscle3
 from torax_muscle3.torax_actor import main as torax_actor
@@ -168,6 +173,108 @@ def test_torax_output_core_profiles(muscle3_tester: MuscleTester) -> None:
         "core_profiles", tester.receive("core_profiles_out_f").data
     )
     assert len(final_core_profiles.time) > 0
+
+
+@pytest.mark.filterwarnings("ignore:.*use of fork():DeprecationWarning")
+def test_torax_output_core_sources(muscle3_tester: MuscleTester) -> None:
+    """torax runs entirely from its own config (no external f_init input) and
+    must still emit a valid core_sources IDS on o_f."""
+    config = build_config({"o_f": ["core_sources_out_f"]})
+    tester = muscle3_tester.start_implementation(config, "torax", default_timeout=120)
+
+    final_core_sources = deserialize(
+        "core_sources", tester.receive("core_sources_out_f").data
+    )
+    assert len(final_core_sources.time) > 0
+    assert final_core_sources.code.name == "TORAX"
+    assert final_core_sources.ids_properties.homogeneous_time == 1
+
+    sources_by_name = {str(s.identifier.name): s for s in final_core_sources.source}
+    assert {
+        "fusion",
+        "ohmic",
+        "gas_puff",
+        "pellet",
+        "collisional_equipartition",
+    }.issubset(sources_by_name)
+    for source in final_core_sources.source:
+        assert len(source.profiles_1d) == len(final_core_sources.time)
+        assert len(source.global_quantities) == len(final_core_sources.time)
+        assert len(source.profiles_1d[-1].grid.rho_tor_norm) > 0
+    assert float(sources_by_name["fusion"].global_quantities[-1].power) > 0
+    assert float(
+        sources_by_name["custom_2"].global_quantities[-1].power
+    ) == pytest.approx(120e6, rel=1e-2)
+
+
+def test_get_core_sources_ids() -> None:
+    """get_core_sources_ids converts TORAX sim_state.core_sources into an IMAS
+    core_sources IDS matching the TORAX profiles and geometry."""
+    cfg = torax.ToraxConfig.from_dict(BASIC_CONFIG)
+    rpp = RuntimeParamsProvider.from_config(cfg)
+    step_fn = make_step_fn(cfg)
+    sim_state, _ = get_initial_state_and_post_processed_outputs(
+        step_fn=step_fn, runtime_params_overrides=rpp
+    )
+
+    runner = ToraxMuscleRunner.__new__(ToraxMuscleRunner)
+    runner.sim_state = sim_state
+    ids = runner.get_core_sources_ids()
+
+    assert ids.ids_properties.homogeneous_time == 1
+    assert ids.code.name == "TORAX"
+    np.testing.assert_allclose(ids.time, [float(sim_state.t)])
+
+    sources_by_name = {str(s.identifier.name): s for s in ids.source}
+    assert {
+        "fusion",
+        "ohmic",
+        "gas_puff",
+        "pellet",
+        "collisional_equipartition",
+        "custom_1",
+        "custom_2",
+        "custom_3",
+    }.issubset(sources_by_name)
+
+    fusion_p1d = sources_by_name["fusion"].profiles_1d[0]
+    np.testing.assert_allclose(
+        fusion_p1d.grid.rho_tor_norm, np.asarray(sim_state.geometry.rho_norm)
+    )
+    np.testing.assert_allclose(
+        fusion_p1d.electrons.energy,
+        np.asarray(sim_state.core_sources.sources["fusion"].power_density_e),
+    )
+    np.testing.assert_allclose(
+        fusion_p1d.total_ion_energy,
+        np.asarray(sim_state.core_sources.sources["fusion"].power_density_i),
+    )
+    assert float(sources_by_name["fusion"].global_quantities[0].power) > 0
+    assert float(
+        sources_by_name["custom_2"].global_quantities[0].power
+    ) == pytest.approx(120e6, rel=1e-2)
+
+
+@pytest.mark.filterwarnings("ignore:.*use of fork():DeprecationWarning")
+def test_torax_output_core_sources_all_timeslices(
+    muscle3_tester: MuscleTester,
+) -> None:
+    """With output_all_timeslices enabled, torax accumulates and emits all
+    core_sources time slices on o_f."""
+    config = build_config(
+        {"o_f": ["core_sources_out_f"]},
+        settings={"torax.output_all_timeslices": True},
+    )
+    tester = muscle3_tester.start_implementation(config, "torax", default_timeout=120)
+
+    final_core_sources = deserialize(
+        "core_sources", tester.receive("core_sources_out_f").data
+    )
+    assert len(final_core_sources.time) > 1
+    assert len(final_core_sources.source) > 0
+    for source in final_core_sources.source:
+        assert len(source.profiles_1d) == len(final_core_sources.time)
+        assert len(source.global_quantities) == len(final_core_sources.time)
 
 
 @pytest.mark.filterwarnings("ignore:.*use of fork():DeprecationWarning")

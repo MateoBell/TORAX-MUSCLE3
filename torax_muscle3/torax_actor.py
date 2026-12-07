@@ -443,6 +443,7 @@ class ToraxMuscleRunner:
             self.db_out = DBEntry("imas:memory?path=/db_out/", "w")
             self.db_out.put_slice(self.get_equilibrium_ids())
             self.db_out.put_slice(self.get_core_profiles_ids())
+            self.db_out.put_slice(self.get_core_sources_ids())
 
     def run_o_i(self, invalid: bool = False) -> None:
         """Send out time loop state using MUSCLE3 connections.
@@ -454,7 +455,7 @@ class ToraxMuscleRunner:
         core_profiles_data = self.get_core_profiles_ids()
         core_sources_data = self.get_core_sources_ids()
         flag = -1 if invalid else 0
-        for ids in (equilibrium_data, core_profiles_data):
+        for ids in (equilibrium_data, core_profiles_data, core_sources_data):
             ids.code.output_flag = np.full(max(len(ids.time), 1), flag, np.int32)
         self.send_ids(equilibrium_data, "equilibrium", "out_i")
         self.send_ids(core_profiles_data, "core_profiles", "out_i")
@@ -493,6 +494,7 @@ class ToraxMuscleRunner:
             ):
                 self.db_out.put_slice(self.get_equilibrium_ids())
                 self.db_out.put_slice(self.get_core_profiles_ids())
+                self.db_out.put_slice(self.get_core_sources_ids())
 
     def run_substep(self, max_dt: float) -> SimError:
         """Take one TORAX step of at most max_dt"""
@@ -560,7 +562,6 @@ class ToraxMuscleRunner:
     def get_core_sources_ids(self) -> IDSToplevel:
         """Get core_sources IDS from torax state"""
         core_sources_data = core_sources_to_IMAS(
-            [self.sim_state.core_profiles],
             [self.sim_state.core_sources],
             [self.sim_state.geometry],
             [self.sim_state.t],
